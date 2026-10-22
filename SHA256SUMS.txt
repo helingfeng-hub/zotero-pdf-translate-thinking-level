@@ -1,4 +1,10 @@
+c8fd496461d951a1c6ae50cd44806a1649edbccd5e6dc6d7bb873961d2dbed95  README.md
+76a97c878c9c7a8321bb395c2b44d3fe2f8d81314d219b20138ed0e2dddd5182  LICENSE
+8145e9972c507f6baee93b93d2c2e8e7fe24388c58f2cebe0a37e29db5de26e6  dist/backup-official-2.4.8.xpi
 f2251ea2939340e4d5f1d246436744a46a7918119f80a489f0105a668ac8a0d0  dist/translate-for-zotero-2.4.7-thinking-level.xpi
 4f5b8f1b97a5d6bd626688aa597a2aa89fea4e505b8b297ba8fd6e76b6a8e0e8  dist/translate-for-zotero-2.4.7.2-thinking-level.xpi
+0cbcde29e2d4bd2a2450e2e29a62e3c5c5ca2c942e89d2d933ecdc9ae43d2841  dist/translate-for-zotero-2.4.8.1-fontsize.xpi
+cb13d7c0d88f2f3d64bc1a651aeca746ce2d8571f01f3062497ce909cb21ea63  patches/0001-popup-fontsize-2.4.8.patch
 3a4c98d1919f5e0b5bb693c0e9f421963d0bea50a2892601722d230c726267f5  patches/0001-popup-fontsize.patch
+635af910deec1cafdd023fd9c1fc0d52dc962743a1fe9cc052d6998cc23f7754  screenshots/popup-slider.png
 030c137e321e97c572d15ca23db888004c91b99659f61bf4248cb9617397cb27  source-d85e65b.tar.gz

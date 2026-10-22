@@ -1,0 +1,323 @@
+diff --git a/addon/locale/en-US/addon.ftl b/addon/locale/en-US/addon.ftl
+index f133113..ab7080a 100644
+--- a/addon/locale/en-US/addon.ftl
++++ b/addon/locale/en-US/addon.ftl
+@@ -173,6 +173,9 @@ service-youdaozhiyunllm-dialog-stream=Stream
+ 
+ readerpopup-translate-label=Translate
+ readerpopup-addToNote-label=Add Translation to Note
++readerpopup-fontsize-smaller=Smaller Font
++readerpopup-fontsize-larger=Larger Font
++readerpopup-fontsize-slider=Font size (drag to adjust)
+ 
+ pref-title=Translate
+ 
+diff --git a/addon/locale/it-IT/addon.ftl b/addon/locale/it-IT/addon.ftl
+index cc762e2..30c0aa6 100644
+--- a/addon/locale/it-IT/addon.ftl
++++ b/addon/locale/it-IT/addon.ftl
+@@ -173,6 +173,9 @@ service-youdaozhiyunllm-dialog-stream=Stream
+ 
+ readerpopup-translate-label=Traduci
+ readerpopup-addToNote-label=Aggiungi traduzione alla nota
++readerpopup-fontsize-smaller=Font più piccolo
++readerpopup-fontsize-larger=Font più grande
++readerpopup-fontsize-slider=Dimensione font (trascina per regolare)
+ 
+ pref-title=Translate
+ 
+diff --git a/addon/locale/zh-CN/addon.ftl b/addon/locale/zh-CN/addon.ftl
+index d1f7862..a36f68f 100644
+--- a/addon/locale/zh-CN/addon.ftl
++++ b/addon/locale/zh-CN/addon.ftl
+@@ -173,6 +173,9 @@ service-youdaozhiyunllm-dialog-stream=流式输出
+ 
+ readerpopup-translate-label=翻译
+ readerpopup-addToNote-label=添加翻译至笔记
++readerpopup-fontsize-smaller=减小字号
++readerpopup-fontsize-larger=增大字号
++readerpopup-fontsize-slider=字号（拖动调整）
+ 
+ pref-title=翻译
+ 
+diff --git a/package.json b/package.json
+index da068ff..e6b9897 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "zotero-pdf-translate",
+-  "version": "2.4.8",
++  "version": "2.4.8.1",
+   "description": "Translate PDF, EPub, webpage, metadata, annotations, notes to the target language. Support 20+ translate services.",
+   "config": {
+     "addonName": "Translate for Zotero",
+diff --git a/src/modules/popup.ts b/src/modules/popup.ts
+index eaee068..26ccebb 100644
+--- a/src/modules/popup.ts
++++ b/src/modules/popup.ts
+@@ -5,6 +5,84 @@ import { getPref, setPref } from "../utils/prefs";
+ import { addTranslateTask, getLastTranslateTask } from "../utils/task";
+ import { slice } from "../utils/str";
+ 
++const POPUP_FONT_SIZE_DEFAULT = 12;
++const POPUP_FONT_SIZE_MIN = 8;
++const POPUP_FONT_SIZE_MAX = 48;
++
++function getPopupFontSize(): number {
++  const value = Number(getPref("fontSize"));
++  return Number.isFinite(value) && value > 0
++    ? value
++    : POPUP_FONT_SIZE_DEFAULT;
++}
++
++/**
++ * Repaint the translation textarea of the open popup. Used both while the
++ * slider is dragged (live) and on release (then the other displays follow).
++ */
++function applyPopupFontSize(popup: HTMLDivElement, value: number): void {
++  const idPrefix = popup.getAttribute(`${config.addonRef}-prefix`);
++  if (!idPrefix) {
++    return;
++  }
++  const textarea = popup.querySelector(
++    `#${idPrefix}-text`,
++  ) as HTMLTextAreaElement | null;
++  if (!textarea) {
++    return;
++  }
++  textarea.style.fontSize = `${value}px`;
++  textarea.style.lineHeight = `${Number(getPref("lineHeight")) * value}px`;
++  updatePopupSize(popup, textarea);
++}
++
++function syncPopupFontSizeControls(
++  popup: HTMLDivElement,
++  value: number,
++): void {
++  const idPrefix = popup.getAttribute(`${config.addonRef}-prefix`);
++  if (!idPrefix) {
++    return;
++  }
++  const label = popup.querySelector(
++    `#${idPrefix}-fontsizelabel`,
++  ) as HTMLSpanElement | null;
++  if (label) {
++    label.textContent = `${value}px`;
++  }
++  const slider = popup.querySelector(
++    `#${idPrefix}-fontsizeslider`,
++  ) as HTMLInputElement | null;
++  if (slider && slider.value !== String(value)) {
++    slider.value = String(value);
++  }
++}
++
++/**
++ * Persist the stock `fontSize` preference and repaint.
++ *
++ * `live` is true while the slider is being dragged: only the open popup is
++ * touched so dragging stays smooth. Releasing the slider (or clicking A-/A+)
++ * refreshes the sidebar panel and the standalone window as well.
++ */
++function setPopupFontSize(next: number, live = false): void {
++  const value = Math.min(
++    POPUP_FONT_SIZE_MAX,
++    Math.max(POPUP_FONT_SIZE_MIN, Math.round(next)),
++  );
++  if (value !== getPopupFontSize()) {
++    setPref("fontSize", value);
++  }
++  const popup = addon.data.popup.currentPopup;
++  if (popup) {
++    applyPopupFontSize(popup, value);
++    syncPopupFontSizeControls(popup, value);
++  }
++  if (!live) {
++    addon.api.getTemporaryRefreshHandler()();
++  }
++}
++
+ export function updateReaderPopup() {
+   const popup = addon.data.popup.currentPopup;
+   if (!popup) {
+@@ -15,6 +93,15 @@ export function updateReaderPopup() {
+   Array.from(popup.querySelectorAll(`.${config.addonRef}-readerpopup`)).forEach(
+     (elem) => ((elem as HTMLElement).hidden = !enablePopup),
+   );
++  // The slider row uses an inline `display: flex`, which overrides the UA
++  // `[hidden] { display: none }` rule. Hide it explicitly.
++  const fontSizeRow = popup.querySelector(
++    `.${config.addonRef}-fontsizerow`,
++  ) as HTMLDivElement | null;
++  if (fontSizeRow) {
++    fontSizeRow.hidden = !enablePopup;
++    fontSizeRow.style.display = enablePopup ? "flex" : "none";
++  }
+ 
+   const idPrefix = popup?.getAttribute(`${config.addonRef}-prefix`);
+   const makeId = (type: string) => `${idPrefix}-${type}`;
+@@ -105,6 +192,8 @@ export function updateReaderPopup() {
+     Number(getPref("lineHeight")) * Number(getPref("fontSize"))
+   }px`;
+ 
++  syncPopupFontSizeControls(popup, getPopupFontSize());
++
+   const enableAddToNote = getPref("enableNote") as boolean;
+   if (
+     !Zotero.getMainWindow().ZoteroContextPane.activeEditor ||
+@@ -273,6 +362,112 @@ export function buildReaderPopup(
+             },
+           ],
+         },
++        {
++          tag: "div",
++          namespace: "html",
++          id: makeId("fontsize"),
++          classList: [
++            `${config.addonRef}-readerpopup`,
++            `${config.addonRef}-fontsizerow`,
++          ],
++          styles: {
++            display: "flex",
++            alignItems: "center",
++            gap: "6px",
++            marginTop: "4px",
++            width: "calc(100% - 4px)",
++            lineHeight: "normal",
++          },
++          children: [
++            {
++              tag: "input",
++              namespace: "html",
++              id: makeId("fontsizeslider"),
++              attributes: {
++                type: "range",
++                min: String(POPUP_FONT_SIZE_MIN),
++                max: String(POPUP_FONT_SIZE_MAX),
++                step: "1",
++                value: String(getPopupFontSize()),
++                title: getString("readerpopup-fontsize-slider"),
++                "aria-label": getString("readerpopup-fontsize-slider"),
++              },
++              styles: {
++                flex: "1 1 auto",
++                minWidth: "60px",
++                height: "16px",
++                margin: "0",
++                accentColor: "var(--fill-primary)",
++              },
++              properties: {
++                // Keep the popup from treating the drag as its own gesture
++                onmousedown: (ev: Event) => ev.stopPropagation(),
++                onpointerdown: (ev: Event) => ev.stopPropagation(),
++                onpointerup: (ev: Event) => ev.stopPropagation(),
++                onclick: (ev: Event) => ev.stopPropagation(),
++                ondragstart: (ev: Event) => ev.stopPropagation(),
++                // Repaint this popup while dragging, everything on release
++                oninput: (ev: Event) =>
++                  setPopupFontSize(
++                    Number((ev.target as HTMLInputElement).value),
++                    true,
++                  ),
++                onchange: () => setPopupFontSize(getPopupFontSize()),
++              },
++            },
++            {
++              tag: "span",
++              id: makeId("fontsizelabel"),
++              styles: {
++                fontSize: "0.8em",
++                opacity: "0.7",
++                minWidth: "32px",
++                textAlign: "right",
++                verticalAlign: "middle",
++              },
++              properties: { textContent: `${getPopupFontSize()}px` },
++            },
++            {
++              tag: "button",
++              namespace: "html",
++              classList: ["toolbar-button"],
++              attributes: {
++                type: "button",
++                title: getString("readerpopup-fontsize-smaller"),
++              },
++              properties: {
++                textContent: "A-",
++                onclick: () => setPopupFontSize(getPopupFontSize() - 1),
++              },
++              styles: {
++                width: "auto",
++                minWidth: "28px",
++                marginTop: "0",
++                padding: "2px 6px",
++              },
++            },
++            {
++              tag: "button",
++              namespace: "html",
++              classList: ["toolbar-button"],
++              attributes: {
++                type: "button",
++                title: getString("readerpopup-fontsize-larger"),
++              },
++              properties: {
++                textContent: "A+",
++                onclick: () => setPopupFontSize(getPopupFontSize() + 1),
++              },
++              styles: {
++                width: "auto",
++                minWidth: "28px",
++                marginTop: "0",
++                padding: "2px 6px",
++              },
++            },
++          ],
++          ignoreIfExists: true,
++        },
+         {
+           tag: "button",
+           namespace: "html",
+diff --git a/typings/i10n.d.ts b/typings/i10n.d.ts
+index a5d0aa6..da731f2 100644
+--- a/typings/i10n.d.ts
++++ b/typings/i10n.d.ts
+@@ -89,6 +89,9 @@ export type FluentMessageId =
+   | 'pref-service-wordServicesSecret'
+   | 'pref-title'
+   | 'readerpopup-addToNote-label'
++  | 'readerpopup-fontsize-larger'
++  | 'readerpopup-fontsize-slider'
++  | 'readerpopup-fontsize-smaller'
+   | 'readerpopup-translate-label'
+   | 'remove-source'
+   | 'selection'
+diff --git a/zotero-plugin.config.ts b/zotero-plugin.config.ts
+index 84e8037..864ad27 100644
+--- a/zotero-plugin.config.ts
++++ b/zotero-plugin.config.ts
+@@ -1,6 +1,5 @@
+ import { defineConfig } from "zotero-plugin-scaffold";
+ import pkg from "./package.json";
+-import { copyFileSync } from "fs";
+ 
+ export default defineConfig({
+   source: ["src", "addon"],
+@@ -8,11 +7,11 @@ export default defineConfig({
+   name: pkg.config.addonName,
+   id: pkg.config.addonID,
+   namespace: pkg.config.addonRef,
+-  updateURL: `https://github.com/{{owner}}/{{repo}}/releases/download/release/${
+-    pkg.version.includes("-") ? "update-beta.json" : "update.json"
+-  }`,
+-  xpiDownloadLink:
+-    "https://github.com/{{owner}}/{{repo}}/releases/download/v{{version}}/{{xpiName}}.xpi",
++  // Point updates at a reserved, non-resolving domain. Zotero 10 removes
++  // sideloaded add-ons whose manifest has no update_url, so the field must be
++  // present; a dead URL keeps the official release channel from replacing
++  // this custom build. Update manually from the repo's dist/ folder.
++  updateURL: "https://example.invalid/zotero-pdf-translate/update.json",
+ 
+   server: {
+     asProxy: false,
